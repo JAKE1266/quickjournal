@@ -35,11 +35,15 @@ def _now() -> datetime:
 def _locked(file: Path):
     file.parent.mkdir(parents=True, exist_ok=True)
     lock_path = file.with_name(file.name + ".lock")
-    with lock_path.open("a+b") as lock_file:
+    with lock_path.open("a+b", buffering=0) as lock_file:
         lock_file.seek(0, os.SEEK_END)
-        if lock_file.tell() == 0:
-            lock_file.write(b"\0")
-            lock_file.flush()
+        while lock_file.tell() == 0:
+            try:
+                lock_file.write(b"\0")
+                lock_file.flush()
+            except PermissionError:
+                time.sleep(0.01)
+            lock_file.seek(0, os.SEEK_END)
         lock_file.seek(0)
         if os.name == "nt":
             while True:

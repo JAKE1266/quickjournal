@@ -125,8 +125,8 @@ append_entry(path, label + ":" + "x" * 32768, tags=[label])
                     self.fail("并发写入进程未就绪")
                 time.sleep(0.01)
             gate.touch()
-            for process in processes:
-                _, stderr = process.communicate(timeout=30)
+            results = [process.communicate(timeout=30) for process in processes]
+            for process, (_, stderr) in zip(processes, results):
                 self.assertEqual(process.returncode, 0, stderr)
             entries = read_entries(self.path)
             self.assertEqual(len(entries), worker_count)
