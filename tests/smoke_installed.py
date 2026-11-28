@@ -61,9 +61,11 @@ with tempfile.TemporaryDirectory() as tmp:
     stats = json.loads(run("stats", "--store", str(store), "--json"))
     assert stats["total"] == 2
 
-    executable = Path(sys.executable).parent / (
-        "quickjournal.exe" if os.name == "nt" else "quickjournal")
-    assert executable.is_file(), executable
+    executable_name = "quickjournal.exe" if os.name == "nt" else "quickjournal"
+    root = Path(sys.executable).parent
+    candidates = [root / executable_name, root / "Scripts" / executable_name]
+    executable = next((path for path in candidates if path.is_file()), None)
+    assert executable is not None, candidates
     result = subprocess.run(
         [str(executable), "--version"], cwd=tmp, env=env,
         capture_output=True, text=True, encoding="utf-8", timeout=30,
