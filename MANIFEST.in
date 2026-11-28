@@ -1,0 +1,3 @@
+include CHANGELOG.md
+recursive-include tests *.py
+include src/quickjournal/_vendor/cjktable/LICENSE

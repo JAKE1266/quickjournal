@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quickjournal"
-version = "1.0.0"
+version = "1.0.1"
 description = "quickjournal —— 零依赖的速记日志命令行工具:JSON Lines 追加存储,今日/最近 7 天/检索/统计(渲染复用 cjktable)"
 readme = "README.md"
 requires-python = ">=3.9"
+dependencies = []
 license = { text = "MIT" }
 authors = [{ name = "JAKE1266" }]
 keywords = ["journal", "notes", "diary", "jsonl", "cli"]
@@ -36,3 +37,6 @@ quickjournal = "quickjournal.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"quickjournal._vendor.cjktable" = ["LICENSE"]

@@ -27,4 +27,5 @@ Thumbs.db
 *.log
 
 # 日志数据(个人内容,绝不入库)
-journal.jsonl
+*.jsonl
+*.jsonl.lock

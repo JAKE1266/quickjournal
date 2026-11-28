@@ -3,6 +3,8 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -84,6 +86,26 @@ class CliTest(unittest.TestCase):
         code, _, err = self.run_cli("note", "   ", "--store", self.store)
         self.assertEqual(code, 1)
         self.assertIn("不能为空", err)
+
+    def test_recent_rejects_non_positive_limit(self):
+        for value in ("0", "-1"):
+            with self.subTest(value=value), \
+                    contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as ctx:
+                self.run_cli("recent", "-n", value, "--store", self.store)
+            self.assertEqual(ctx.exception.code, 2)
+
+    def test_help_under_cp1252_strict(self):
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "cp1252:strict"
+        env["PYTHONUTF8"] = "0"
+        result = subprocess.run(
+            [sys.executable, "-m", "quickjournal", "--help"],
+            capture_output=True, text=True, encoding="utf-8", env=env,
+            timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("速记日志", result.stdout)
 
     def test_corrupt_store(self):
         Path(self.store).write_text('{"broken"}\n', encoding="utf-8")

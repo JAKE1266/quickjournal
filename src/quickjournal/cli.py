@@ -133,7 +133,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_search)
 
     p = sub.add_parser("recent", help="最近 N 条(最新在前)")
-    p.add_argument("-n", "--limit", type=int, default=10, help="条数(默认 10)")
+    p.add_argument("-n", "--limit", type=_positive_int, default=10, help="条数(默认 10)")
     p.add_argument("--store", default=None)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_recent)
@@ -151,7 +151,25 @@ def _default_store() -> str:
     return str(DEFAULT_PATH)
 
 
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("必须是正整数") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError("必须是正整数")
+    return number
+
+
+def _configure_standard_streams() -> None:
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv=None) -> int:
+    _configure_standard_streams()
     parser = build_parser()
     args = parser.parse_args(argv)
     if not getattr(args, "func", None):

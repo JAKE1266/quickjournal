@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cjktable import table as cjk_table
+from quickjournal._vendor.cjktable import table as cjk_table
 
 from quickjournal.core.journal import journal_stats
 

@@ -11,9 +11,17 @@ JSON Lines 天然适合追加:写操作只 append 一行,不重写整个文件�
 from __future__ import annotations
 
 import json
+import os
+import time
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 DEFAULT_PATH = Path.home() / ".quickjournal" / "journal.jsonl"
 
@@ -21,6 +29,45 @@ DEFAULT_PATH = Path.home() / ".quickjournal" / "journal.jsonl"
 def _now() -> datetime:
     """可被测试替换的时钟。"""
     return datetime.now()
+
+
+@contextmanager
+def _locked(file: Path):
+    file.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = file.with_name(file.name + ".lock")
+    with lock_path.open("a+b") as lock_file:
+        lock_file.seek(0, os.SEEK_END)
+        if lock_file.tell() == 0:
+            lock_file.write(b"\0")
+            lock_file.flush()
+        lock_file.seek(0)
+        if os.name == "nt":
+            while True:
+                try:
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.01)
+        else:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            lock_file.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
+def _sync_parent(directory: Path) -> None:
+    if os.name == "nt":
+        return
+    dir_fd = os.open(directory, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 def append_entry(path, text: str, *, tags: list | None = None,
@@ -40,10 +87,14 @@ def append_entry(path, text: str, *, tags: list | None = None,
         "text": text,
         "tags": sorted(set(tags or [])),
     }
+    payload = (json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8")
     file = Path(path)
-    file.parent.mkdir(parents=True, exist_ok=True)
-    with open(file, "a", encoding="utf-8") as fp:
-        fp.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    with _locked(file):
+        with file.open("ab") as fp:
+            fp.write(payload)
+            fp.flush()
+            os.fsync(fp.fileno())
+        _sync_parent(file.parent)
     return entry
 
 
@@ -53,19 +104,29 @@ def read_entries(path) -> list:
     if not file.is_file():
         return []
     entries: list = []
-    with open(file, encoding="utf-8") as fp:
+    with _locked(file), file.open(encoding="utf-8") as fp:
         for line_no, line in enumerate(fp, start=1):
             line = line.strip()
             if not line:
                 continue
             try:
                 data = json.loads(line)
+                if not isinstance(data, dict):
+                    raise ValueError("条目必须是 JSON 对象")
+                timestamp = data["timestamp"]
+                text = data["text"]
+                tags = data.get("tags", [])
+                if not isinstance(timestamp, str) or not isinstance(text, str):
+                    raise ValueError("timestamp/text 必须是字符串")
+                if not isinstance(tags, list) or not all(
+                        isinstance(tag, str) for tag in tags):
+                    raise ValueError("tags 必须是字符串列表")
                 entries.append({
-                    "timestamp": str(data["timestamp"]),
-                    "text": str(data["text"]),
-                    "tags": list(data.get("tags", [])),
+                    "timestamp": timestamp,
+                    "text": text,
+                    "tags": list(tags),
                 })
-            except (json.JSONDecodeError, KeyError) as exc:
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
                 raise ValueError(
                     f"日志文件第 {line_no} 行损坏:{line[:60]!r}({exc})") from exc
     return entries
@@ -83,7 +144,8 @@ def filter_recent(entries: list, days: int = 7, *, today: date | None = None) ->
         raise ValueError(f"days 至少为 1:{days}")
     today = today or _now().date()
     start = (today - timedelta(days=days - 1)).isoformat()
-    return [e for e in entries if e["timestamp"][:10] >= start]
+    end = today.isoformat()
+    return [e for e in entries if start <= e["timestamp"][:10] <= end]
 
 
 def search_entries(entries: list, query: str, *,

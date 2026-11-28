@@ -6,8 +6,8 @@
 
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Dependencies](https://img.shields.io/badge/dependencies-cjktable%20%28self--built%29-blue)
-![Tests](https://img.shields.io/badge/tests-19%20passing-success)
+![Dependencies](https://img.shields.io/badge/dependencies-0-blue)
+![Tests](https://img.shields.io/badge/tests-25%20passing-success)
 
 ## ✨ 特性
 
@@ -17,16 +17,16 @@
 - 🔍 **检索**:内容与标签子串匹配,不区分大小写;`--text-only` 只搜内容
 - 📊 **统计**:总条数 / 覆盖天数 / 字符数 / 今日速记量
 - 📄 **人类可读存储**:JSON Lines 纯文本,每行一条,任何编辑器都能打开
-- 🧪 **19 个单元测试**;GitHub Actions 三系统 × 三 Python 版本 CI
+- 🔒 **并发安全**:跨进程文件锁 + `fsync`,多进程同时速记不互相覆盖
+- 🧪 **25 个单元测试**;三系统 × 三 Python 版本,仓库外离线安装真实 wheel 验证
 
 ## 📦 安装
 
 ```bash
 git clone https://github.com/JAKE1266/quickjournal.git
 cd quickjournal
-python -m quickjournal --help   # 克隆即用
-
-pip install .                   # 或安装为命令(获得 quickjournal 命令)
+python -m pip install .
+quickjournal --help
 ```
 
 ## 🚀 快速上手
@@ -65,20 +65,21 @@ quickjournal stats                  # 统计
 
 ```
 quickjournal/
-├── .github/workflows/ci.yml   # CI:三系统 × Python 3.9-3.13(四步冒烟)
+├── .github/workflows/ci.yml   # 构建真实 wheel + 三系统 × Python 3.9/3.11/3.13
 ├── src/quickjournal/
+│   ├── _vendor/cjktable/       # 私有 cjktable 0.2.0(含许可证)
 │   ├── core/
-│   │   ├── journal.py         # JSONL 追加存储 + 过滤/分组/检索/统计(纯函数)
-│   │   └── render.py          # 分组与统计渲染(排版来自 cjktable)
+│   │   ├── journal.py         # 加锁 JSONL 追加 + 过滤/分组/检索/统计
+│   │   └── render.py          # 分组与统计渲染
 │   └── cli.py                 # 命令行入口
-├── tests/                     # 19 个单元测试(时间注入,完全确定)
+├── tests/                     # 25 个单元测试 + 已安装发行包冒烟
 └── pyproject.toml
 ```
 
 ## 🧪 开发与测试
 
 ```bash
-PYTHONPATH="src;../cjktable/src" python -m unittest discover -s tests -v
+PYTHONPATH=src python -m unittest discover -s tests -v
 ```
 
 ## 🗺 路线图

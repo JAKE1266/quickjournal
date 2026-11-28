@@ -1,10 +1,14 @@
 """存储、过滤/分组/检索纯函数测试(注入时间保证确定性)。"""
 
 import json
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from datetime import date, datetime
 from pathlib import Path
+from unittest import mock
 
 from quickjournal.core.journal import (append_entry, filter_day, filter_recent,
                                        group_by_day, journal_stats, read_entries,
@@ -65,6 +69,75 @@ class JournalTest(unittest.TestCase):
         self.assertEqual([e["text"] for e in recent], ["a", "b"])
         with self.assertRaises(ValueError):
             filter_recent(entries, days=0)
+
+    def test_filter_recent_excludes_future(self):
+        append_entry(self.path, "明天", created=datetime(2026, 11, 29, 8, 0))
+        recent = filter_recent(read_entries(self.path), days=7, today=TODAY)
+        self.assertEqual(recent, [])
+
+    def test_append_fsyncs_file(self):
+        with mock.patch("quickjournal.core.journal.os.fsync") as fsync:
+            append_entry(self.path, "持久化", created=DAY1)
+        self.assertGreaterEqual(fsync.call_count, 1)
+
+    def test_invalid_entry_shapes_report_line(self):
+        invalid_lines = [
+            "null",
+            "[]",
+            '{"timestamp": 1, "text": "x"}',
+            '{"timestamp": "2026-11-28", "text": "x", "tags": "工作"}',
+        ]
+        for line in invalid_lines:
+            with self.subTest(line=line):
+                self.path.write_text(line + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "第 1 行损坏"):
+                    read_entries(self.path)
+
+    def test_concurrent_appends_preserve_every_entry(self):
+        worker_count = 8
+        gate = self.path.with_name("gate")
+        ready_dir = self.path.parent / "ready"
+        ready_dir.mkdir()
+        script = """
+import sys
+import time
+from pathlib import Path
+from quickjournal.core.journal import append_entry
+path, label, ready, gate = sys.argv[1:]
+Path(ready).touch()
+while not Path(gate).exists():
+    time.sleep(0.01)
+append_entry(path, label + ":" + "x" * 32768, tags=[label])
+"""
+        processes = []
+        try:
+            for index in range(worker_count):
+                label = f"worker-{index}"
+                processes.append(subprocess.Popen(
+                    [sys.executable, "-c", script, str(self.path), label,
+                     str(ready_dir / label), str(gate)],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                ))
+            deadline = time.monotonic() + 20
+            while not all((ready_dir / f"worker-{i}").exists()
+                          for i in range(worker_count)):
+                if time.monotonic() >= deadline:
+                    self.fail("并发写入进程未就绪")
+                time.sleep(0.01)
+            gate.touch()
+            for process in processes:
+                _, stderr = process.communicate(timeout=30)
+                self.assertEqual(process.returncode, 0, stderr)
+            entries = read_entries(self.path)
+            self.assertEqual(len(entries), worker_count)
+            self.assertEqual({entry["tags"][0] for entry in entries},
+                             {f"worker-{i}" for i in range(worker_count)})
+            self.assertEqual(list(self.path.parent.glob("*.jsonl.tmp")), [])
+        finally:
+            for process in processes:
+                if process.poll() is None:
+                    process.kill()
+                process.wait()
 
     def test_search_case_insensitive_with_tags(self):
         append_entry(self.path, "今天写代码", tags=["python"], created=DAY1)
